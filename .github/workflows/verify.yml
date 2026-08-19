@@ -1,0 +1,50 @@
+name: Verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  skill-sync:
+    name: Skill copies match
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cursor and Claude skill trees must be identical
+        run: diff -rq .cursor/skills/shopify-compliance-webhooks-delink .claude/skills/shopify-compliance-webhooks-delink
+
+      - name: Install and sync scripts are executable
+        run: test -x scripts/install.sh && test -x scripts/sync-skills.sh
+
+      - name: install.sh --help
+        run: ./scripts/install.sh --help
+
+      - name: Refuse install into this repository
+        run: |
+          if ./scripts/install.sh . ; then
+            echo "expected install into this repo to fail" >&2
+            exit 1
+          fi
+
+      - name: Install into a temp app
+        run: |
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp"
+          touch "$tmp/shopify.app.toml"
+          ./scripts/install.sh --full "$tmp"
+          test -f "$tmp/.cursor/skills/shopify-compliance-webhooks-delink/SKILL.md"
+          test -f "$tmp/.claude/skills/shopify-compliance-webhooks-delink/SKILL.md"
+          test -f "$tmp/AGENTS.md"
+          test -f "$tmp/.github/copilot-instructions.md"
+          test -f "$tmp/.github/instructions/delink-shopify-compliance.instructions.md"
+          diff -rq \
+            "$tmp/.cursor/skills/shopify-compliance-webhooks-delink" \
+            "$tmp/.claude/skills/shopify-compliance-webhooks-delink"
